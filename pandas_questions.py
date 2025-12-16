@@ -15,10 +15,9 @@ import matplotlib.pyplot as plt
 
 def load_data():
     """Load data from the CSV files referundum/regions/departments."""
-    referendum = pd.DataFrame({})
-    regions = pd.DataFrame({})
-    departments = pd.DataFrame({})
-
+    referendum = pd.read_csv('data/referendum.csv', sep=';')
+    regions = pd.read_csv('data/regions.csv')
+    departments = pd.read_csv('data/departments.csv')
     return referendum, regions, departments
 
 
@@ -28,8 +27,15 @@ def merge_regions_and_departments(regions, departments):
     The columns in the final DataFrame should be:
     ['code_reg', 'name_reg', 'code_dep', 'name_dep']
     """
-
-    return pd.DataFrame({})
+    merged = pd.merge(regions, departments, how = 'outer', left_on = 'code', right_on = 'region_code')
+    merged=merged.rename(columns={"region_code":"code_reg", 'code_y':'code_dep', 'name_y':'name_dep', 'name_x':'name_reg'})
+    merged.pop('id_x')
+    merged.pop('slug_y')
+    merged.pop('slug_x')
+    merged.pop('id_y')
+    merged.pop('code_x')
+ 
+    return merged
 
 
 def merge_referendum_and_areas(referendum, regions_and_departments):
@@ -41,8 +47,45 @@ def merge_referendum_and_areas(referendum, regions_and_departments):
     DOM-TOM-COM departments are departements that are remote from metropolitan
     France, like Guadaloupe, Reunion, or Tahiti.
     """
+    '''
+    merged= pd.merge(referendum, regions_and_departments, how='outer', left_on = 'Department name', right_on = 'name_dep')
+    merged = merged[~merged['name_dep'].str.contains('Z', na=False)]
+    return merged
+    '''
+    referendum = referendum.copy()
+    regions_and_departments = regions_and_departments.copy()
 
-    return pd.DataFrame({})
+    # Normalize department codes as strings
+    referendum["Department code"] = (
+        referendum["Department code"]
+        .astype(str)
+        .str.strip()
+        .str.zfill(2)
+    )
+
+    regions_and_departments["code_dep"] = (
+        regions_and_departments["code_dep"]
+        .astype(str)
+        .str.strip()
+        .str.zfill(2)
+    )
+
+    merged = pd.merge(
+        referendum,
+        regions_and_departments,
+        how="left",
+        left_on="Department code",
+        right_on="code_dep",
+    )
+    merged = merged[~merged["code_dep"].str.contains("Z", na=False)]
+
+    return merged
+
+
+
+
+
+
 
 
 def compute_referendum_result_by_regions(referendum_and_areas):
@@ -51,8 +94,22 @@ def compute_referendum_result_by_regions(referendum_and_areas):
     The return DataFrame should be indexed by `code_reg` and have columns:
     ['name_reg', 'Registered', 'Abstentions', 'Null', 'Choice A', 'Choice B']
     """
+    print(referendum_and_areas.head())
+    print(referendum_and_areas.dtypes)
+    res = (
+        referendum_and_areas
+        .groupby("code_reg", as_index=True)
+        .agg({
+            "name_reg": "first",
+            "Registered": "sum",
+            "Abstentions": "sum",
+            "Null": "sum",
+            "Choice A": "sum",
+            "Choice B": "sum",
+        })
+    )
 
-    return pd.DataFrame({})
+    return res
 
 
 def plot_referendum_map(referendum_result_by_regions):
@@ -64,9 +121,33 @@ def plot_referendum_map(referendum_result_by_regions):
       should display the rate of 'Choice A' over all expressed ballots.
     * Return a gpd.GeoDataFrame with a column 'ratio' containing the results.
     """
-
-    return gpd.GeoDataFrame({})
-
+    regions_geo = gpd.read_file("data/regions.geojson")
+  
+    print(regions_geo.columns)
+    expressed = (
+        referendum_result_by_regions["Choice A"]
+        + referendum_result_by_regions["Choice B"]
+    )
+    referendum_result_by_regions = referendum_result_by_regions.copy()
+    referendum_result_by_regions["ratio"] = (
+        referendum_result_by_regions["Choice A"] / expressed
+    )
+    gdf = regions_geo.merge(
+        referendum_result_by_regions,
+        left_on="code",
+        right_index=True,
+        how="left",
+    )
+    fig, ax = plt.subplots(figsize=(14,10))
+    gdf.plot(
+        column="ratio",
+        legend=True,
+        missing_kwds={"color": "lightgrey", "label": "No data"},
+        ax=ax,
+    )
+    ax.set_axis_off()
+    ax.set_title("Referendum results by region", fontsize=16)
+    return gdf
 
 if __name__ == "__main__":
 
