@@ -87,8 +87,8 @@ def merge_referendum_and_areas(referendum, regions_and_departments):
         left_on="Department code",
         right_on="code_dep",
     )
-    merged = merged[~merged["code_dep"].str.contains("Z", na=False)]
-
+    merged = merged[~merged["code_dep"].str.contains("Z", na=True)]
+    print(len(merged))
     return merged
 
 
